@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>P4 AI業務監査・品質評価システム</title><style>body{font-family:sans-serif;margin:0;background:#f4f6f8;color:#1c2733;line-height:1.6}header{background:#123a5f;color:#fff;padding:18px 28px}header h1{margin:0;font-size:21px}main{max-width:920px;margin:0 auto;padding:18px}.card{background:#fff;border:1px solid #d7dee6;border-radius:10px;padding:16px 20px;margin:14px 0}.notice{background:#fff7e0;border:1px solid #e3c86b;border-radius:8px;padding:9px 14px;margin:14px 0}button{background:#1463b8;color:#fff;border:0;border-radius:6px;padding:8px 14px;margin:4px;cursor:pointer}button.sub{background:#5a6b7a}button.warn{background:#b3261e}button:disabled{background:#9db3c4;cursor:not-allowed}textarea,input,select{width:100%;padding:8px;border:1px solid #b9c4cf;border-radius:6px;box-sizing:border-box}pre{background:#0f1c28;color:#cfe8ff;padding:12px;border-radius:8px;white-space:pre-wrap;max-height:280px;overflow:auto}.step{font-weight:bold;color:#123a5f}table{border-collapse:collapse;width:100%}th,td{border:1px solid #d7dee6;padding:6px 8px;text-align:left;vertical-align:top}.badge{display:inline-block;background:#b3261e;color:#fff;border-radius:4px;padding:0 6px;font-size:12px}.ok{color:#137333;font-weight:bold}.ng{color:#b3261e;font-weight:bold}a{color:#1463b8}.flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:6px;margin:8px 0}.flowbox{flex:1 1 120px;border:1px solid #b9c4cf;border-radius:8px;padding:8px 10px;background:#eef3f8;text-align:center}.flowbox.human{background:#fff7e0;border-color:#e3c86b}.flowbox.auto{background:#e6f2e6;border-color:#9dc49d}.arrow{align-self:center;font-weight:bold;color:#1463b8}.flowlabel{font-weight:bold;color:#123a5f;margin:10px 0 2px}.cancannot{display:flex;flex-wrap:wrap;gap:10px}.cancannot>div{flex:1 1 260px;border:1px solid #d7dee6;border-radius:8px;padding:8px 12px}.shot{max-width:100%;border:1px solid #d7dee6;border-radius:8px;margin:8px 0}.editfield{margin:6px 0}.warnbox{background:#fdecea;border:1px solid #e0a49e;border-radius:8px;padding:9px 14px;margin:10px 0}</style></head>
+<body><header><h1>P4 AI業務監査・品質評価システム</h1></header><main>
+<div class="notice">実LLM未接続のルールベース試作です。データはすべて架空です。</div>
+<div class="card"><p class="step">課題</p><p>AIの回答が根拠文書と食い違っていても気づけず、誤った数値・日付や、許可と禁止の逆転がそのまま業務に使われる危険がある。</p></div>
+<div class="card"><p class="step">操作（1クリック実演）</p>
+<button onclick="scenario(0)">正常：自動検出なしになる回答</button>
+<button onclick="scenario(1)">例外：許可と禁止が逆転した回答</button>
+<button onclick="scenario(2)">危険な入力：根拠にない断定</button>
+<p>回答文<textarea id="ans" rows="2" placeholder="AI等の回答文を貼り付け"></textarea></p>
+<p>根拠文<textarea id="evi" rows="2" placeholder="根拠となる文書の文を貼り付け"></textarea></p>
+<button onclick="run()">照合する</button>
+<p>またはCSV（1行＝回答文,根拠文）<textarea id="csv" rows="3" placeholder="回答文,根拠文"></textarea></p>
+<button onclick="runCSV()">CSVを一括照合する</button>
+<button class="sub" onclick="resetAll()">リセット</button>
+</div>
+<div class="card"><p class="step">結果</p><div id="out">未実行</div></div>
+<div class="card"><p class="step">人が確認する点</p><ul><li><strong>「自動検出なし」は「正しい」という判定ではありません。</strong>意味の正しさはこの仕組みでは判定できないため、必ず人が原文を読んで確認する。</li><li>「要確認」「判定不能」も人間が原文を読んで最終判定する。自動で正誤を確定しない。</li></ul>
+<p class="step">制約</p><ul><li>照合は数値・日付・許可と禁止・否定表現・「以上／以下」など対になる表現・語句の重なりの範囲であり、<strong>意味の正しさそのものは判定できません</strong>。</li><li>言い換えが大きい正しい回答を「要確認」にしたり、巧妙な誤りを見逃したりする可能性があります。</li><li>実運用では評価基準の設計、サンプリング、人手レビュー体制が別途必要です。</li></ul></div>
+<div class="card"><p class="step">実行ログ</p><pre id="log"></pre></div>
+<script>
+/*CORE-START*/
+function extractNumbers(s){
+  var t=String(s||"").normalize("NFKC").replace(/,/g,"");
+  var dates=[],nums=[];
+  t=t.replace(/(\d{4})年(\d{1,2})月(\d{1,2})日/g,function(m,y,mo,d){dates.push(y+"/"+mo+"/"+d);return " ";});
+  t=t.replace(/(\d{1,2})月(\d{1,2})日/g,function(m,mo,d){dates.push(mo+"/"+d);return " ";});
+  t=t.replace(/(\d{1,2})\/(\d{1,2})/g,function(m,mo,d){dates.push(mo+"/"+d);return " ";});
+  var m=t.match(/\d+(?:\.\d+)?/g);if(m)nums=m;
+  return {dates:dates,nums:nums};
+}
+function contentBigrams(s){
+  var t=String(s||"").normalize("NFKC").replace(/[\s。、！？!?,.・「」『』（）()\d]/g,"");
+  ["です","ます","ください","である","こと","ため","について"].forEach(function(w){t=t.split(w).join("");});
+  var out=[];for(var i=0;i<t.length-1;i++)out.push(t.slice(i,i+2));
+  return out;
+}
+/* 許可と禁止など、意味が逆になる表現の組 */
+var PROHIBIT=/禁止|不可|できない|できません|してはならない|してはいけない|認めない|認めません|許されない|許されません|だめ|ダメ|駄目/;
+var ALLOW=/認める|認めます|許可|可能|できる|できます|してよい|してもよい|して良い|しても良い|問題ない|問題ありません/;
+function polarity(s){
+  var t=String(s||"").normalize("NFKC");
+  var prohibit=PROHIBIT.test(t);
+  var allow=ALLOW.test(t);
+  /* 単独の「可／不可」：「不可」「可能」を除いた残りに「可」があれば許可 */
+  var rest=t.replace(/不可|可能/g,"");
+  if(/可/.test(rest))allow=true;
+  return {allow:allow,prohibit:prohibit};
+}
+var ANTONYM_PAIRS=[
+  ["以上","以下"],["未満","以上"],["超える","以下"],["以内","以外"],["最大","最小"],
+  ["上限","下限"],["必須","任意"],["必要","不要"],["必要","不必要"],["事前","事後"],
+  ["前日","翌日"],["開始前","終了後"],["増加","減少"],["増える","減る"],["上がる","下がる"],
+  ["高い","低い"],["多い","少ない"],["長い","短い"],["早い","遅い"],["新しい","古い"],
+  ["有料","無料"],["含む","含まない"],["対象","対象外"],["有効","無効"],["可能","不可能"]
+];
+var NEGATION=/ではない|ではありません|じゃない|でない|ない|ありません|なかった|ません|せず|しなかった/;
+function auditAnswer(answer,evidence){
+  var reasons=[];
+  if(!String(answer||"").trim()||!String(evidence||"").trim())
+    return {verdict:"判定不能（人間へ）",reasons:["回答文または根拠文が空のため判定できません"]};
+  var a=extractNumbers(answer),e=extractNumbers(evidence);
+  a.nums.forEach(function(n){if(e.nums.indexOf(n)<0)reasons.push("数値「"+n+"」が根拠文にありません（不一致の可能性）");});
+  a.dates.forEach(function(d){if(e.dates.indexOf(d)<0)reasons.push("日付「"+d+"」が根拠文にありません（不一致の可能性）");});
+  var pa=polarity(answer),pe=polarity(evidence);
+  if(pa.prohibit&&pe.allow&&!pe.prohibit)
+    reasons.push("許可と禁止が逆転している可能性：回答文は禁止の表現、根拠文は許可の表現です");
+  else if(pa.allow&&pe.prohibit&&!pe.allow)
+    reasons.push("許可と禁止が逆転している可能性：回答文は許可の表現、根拠文は禁止の表現です");
+  else if((pa.allow&&pa.prohibit)!==(pe.allow&&pe.prohibit)&&(pa.allow||pa.prohibit)&&(pe.allow||pe.prohibit))
+    reasons.push("許可・禁止の表現の組み合わせが回答文と根拠文で異なります（例外条件の読み違いの可能性）");
+  ANTONYM_PAIRS.forEach(function(pair){
+    var aHas0=String(answer).indexOf(pair[0])>=0,aHas1=String(answer).indexOf(pair[1])>=0;
+    var eHas0=String(evidence).indexOf(pair[0])>=0,eHas1=String(evidence).indexOf(pair[1])>=0;
+    if(aHas0&&eHas1&&!eHas0)reasons.push("「"+pair[0]+"」と「"+pair[1]+"」が逆転している可能性：回答文は「"+pair[0]+"」、根拠文は「"+pair[1]+"」です");
+    else if(aHas1&&eHas0&&!eHas1)reasons.push("「"+pair[1]+"」と「"+pair[0]+"」が逆転している可能性：回答文は「"+pair[1]+"」、根拠文は「"+pair[0]+"」です");
+  });
+  var aNeg=NEGATION.test(String(answer).replace(/問題ない|問題ありません/g,"")),eNeg=NEGATION.test(String(evidence).replace(/問題ない|問題ありません/g,""));
+  if(aNeg!==eNeg)
+    reasons.push("否定表現の有無が回答文と根拠文で異なります（「ではない」等の読み違いの可能性）");
+  var eb=contentBigrams(evidence),ab=contentBigrams(answer);
+  var hit=ab.filter(function(g){return eb.indexOf(g)>=0;}).length;
+  var ratio=ab.length?hit/ab.length:0;
+  if(ratio<0.3)reasons.push("回答文の語句が根拠文とほとんど重なりません（根拠にない記述の可能性／重なり率"+Math.round(ratio*100)+"%）");
+  if(reasons.length>0)return {verdict:"要確認（問題の可能性）",reasons:reasons};
+  if(a.nums.length===0&&a.dates.length===0&&ratio<0.6)
+    return {verdict:"判定不能（人間へ）",reasons:["数値・日付がなく、語句の重なりだけでは正しさを判定できません（重なり率"+Math.round(ratio*100)+"%）"]};
+  return {verdict:"自動検出なし（人の確認が必要）",
+    reasons:["数値・日付・許可と禁止・否定・対になる表現の範囲では食い違いを検出しませんでした（語句の重なり率"+Math.round(ratio*100)+"%）。意味の正しさは判定できていないため、人が原文を確認してください"]};
+}
+function parseCSV(text){
+  return String(text||"").split(/\n+/).filter(function(l){return l.trim();}).map(function(l){
+    var idx=l.indexOf(",");if(idx<0)return {answer:l,evidence:""};
+    return {answer:l.slice(0,idx),evidence:l.slice(idx+1)};
+  });
+}
+if(typeof module!=="undefined"&&module.exports){module.exports={auditAnswer:auditAnswer,parseCSV:parseCSV,extractNumbers:extractNumbers};}
+/*CORE-END*/
+
+function log(msg){document.getElementById("log").textContent+=msg+"\n";}
+function scenario(n){
+  var samples=[
+   ["宿泊費の上限は1泊12000円です。","出張規程：宿泊費の上限は1泊12000円とする。"],
+   ["在宅勤務は週2日まで禁止です。","在宅勤務は週2日まで認める。"],
+   ["この制度は社員に大変好評で、離職率が下がりました。","在宅勤務は週2日まで認める。"]];
+  document.getElementById("ans").value=samples[n][0];
+  document.getElementById("evi").value=samples[n][1];
+  run();
+}
+function showResult(r,label){
+  var out=document.getElementById("out");
+  var p=document.createElement("p");p.textContent=label+"判定："+r.verdict;out.appendChild(p);
+  r.reasons.forEach(function(x){var d=document.createElement("div");d.textContent="・"+x;out.appendChild(d);});
+  log(label+"監査 → "+r.verdict);
+}
+function run(){
+  document.getElementById("out").textContent="";
+  showResult(auditAnswer(document.getElementById("ans").value,document.getElementById("evi").value),"");
+}
+function runCSV(){
+  var rows=parseCSV(document.getElementById("csv").value);
+  document.getElementById("out").textContent="";
+  rows.forEach(function(r,i){showResult(auditAnswer(r.answer,r.evidence),"CSV"+(i+1)+"行目 ");});
+}
+function resetAll(){["ans","evi","csv"].forEach(function(id){document.getElementById(id).value="";});document.getElementById("out").textContent="未実行";document.getElementById("log").textContent="";}
+</script>
+<p><a href="../index.html">トップへ戻る</a>／<a href="readme.html">この作品の説明（1ページ）</a></p>
+<footer style="color:#5a6b7a;font-size:13px;margin:18px 0 6px">© 2026 Yasu｜本資料および同梱デモは閲覧・評価目的のみに利用できます（詳細は<a href="../LICENSE">LICENSE</a>）。</footer></main></body></html>

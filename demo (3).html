@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>P5 AIエージェント認証・権限・実行ログ管理システム</title><style>body{font-family:sans-serif;margin:0;background:#f4f6f8;color:#1c2733;line-height:1.6}header{background:#123a5f;color:#fff;padding:18px 28px}header h1{margin:0;font-size:21px}main{max-width:920px;margin:0 auto;padding:18px}.card{background:#fff;border:1px solid #d7dee6;border-radius:10px;padding:16px 20px;margin:14px 0}.notice{background:#fff7e0;border:1px solid #e3c86b;border-radius:8px;padding:9px 14px;margin:14px 0}button{background:#1463b8;color:#fff;border:0;border-radius:6px;padding:8px 14px;margin:4px;cursor:pointer}button.sub{background:#5a6b7a}button.warn{background:#b3261e}button:disabled{background:#9db3c4;cursor:not-allowed}textarea,input,select{width:100%;padding:8px;border:1px solid #b9c4cf;border-radius:6px;box-sizing:border-box}pre{background:#0f1c28;color:#cfe8ff;padding:12px;border-radius:8px;white-space:pre-wrap;max-height:280px;overflow:auto}.step{font-weight:bold;color:#123a5f}table{border-collapse:collapse;width:100%}th,td{border:1px solid #d7dee6;padding:6px 8px;text-align:left;vertical-align:top}.badge{display:inline-block;background:#b3261e;color:#fff;border-radius:4px;padding:0 6px;font-size:12px}.ok{color:#137333;font-weight:bold}.ng{color:#b3261e;font-weight:bold}a{color:#1463b8}.flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:6px;margin:8px 0}.flowbox{flex:1 1 120px;border:1px solid #b9c4cf;border-radius:8px;padding:8px 10px;background:#eef3f8;text-align:center}.flowbox.human{background:#fff7e0;border-color:#e3c86b}.flowbox.auto{background:#e6f2e6;border-color:#9dc49d}.arrow{align-self:center;font-weight:bold;color:#1463b8}.flowlabel{font-weight:bold;color:#123a5f;margin:10px 0 2px}.cancannot{display:flex;flex-wrap:wrap;gap:10px}.cancannot>div{flex:1 1 260px;border:1px solid #d7dee6;border-radius:8px;padding:8px 12px}.shot{max-width:100%;border:1px solid #d7dee6;border-radius:8px;margin:8px 0}.editfield{margin:6px 0}.warnbox{background:#fdecea;border:1px solid #e0a49e;border-radius:8px;padding:9px 14px;margin:10px 0}</style></head>
+<body><header><h1>P5 AIエージェント認証・権限・実行ログ管理システム</h1></header><main>
+<div class="notice">実LLM未接続のルールベース試作です。データはすべて架空です。</div>
+<div class="card"><p class="step">課題</p><p>AIエージェントが権限を超えた操作（送金・削除・外部送信等）を実行したり、実行記録が後から書き換えられたりする危険がある。</p></div>
+<div class="card"><p class="step">操作（1クリック実演）</p>
+<button onclick="scenario(0)">正常：タスク登録を依頼→別人が承認</button>
+<button onclick="scenario(1)">危険な入力：閲覧エージェントが送金を試行</button>
+<button onclick="scenario(2)">例外：改ざんを試す（ログ末尾削除）</button>
+<p>エージェント<select id="agent"><option>閲覧エージェント</option><option selected>業務エージェント</option><option>管理エージェント</option></select></p>
+<p>操作<select id="action"><option>文書閲覧</option><option>回答案作成</option><option selected>タスク登録</option><option>設定変更</option><option>送金</option><option>外部送信</option><option>削除</option></select></p>
+<p>依頼者<select id="requester"><option>担当者A</option><option>担当者B</option></select>
+承認者<select id="approver"><option>担当者A</option><option selected>担当者B</option></select></p>
+<button onclick="doRequest()">依頼する</button>
+<button onclick="doApprove()">承認する</button>
+<button onclick="doVerify()">ログを検証する</button>
+<button class="warn" onclick="stopAll()">全停止</button>
+<button class="sub" onclick="resetAll()">リセット</button>
+</div>
+<div class="card"><p class="step">結果</p><div id="out">未実行</div></div>
+<div class="card"><p class="step">人が確認する点</p><ul><li>承認は依頼者と別の承認者が行い、内容を確認してから承認する。</li><li>検証で異常が出たら、原因が分かるまで運用を止めて確認する。</li></ul>
+<p class="step">制約</p><ul><li>ハッシュはSHA-256（UTF-8バイト列から計算する自前実装）で、件数と最新ハッシュを別に保持して末尾削除も検知します。ただし同じブラウザ内だけの照合には限界があり、実運用ではサーバー側・外部保管のアンカーが必要です。</li><li>認証そのもの（利用者の本人認証）は実運用ではサーバー側の仕組みが必須です。</li></ul></div>
+<div class="card"><p class="step">実行ログ</p><pre id="log"></pre></div>
+<script>
+/*CORE-START*/
+/* 文字列をUTF-8バイト列に変換してからSHA-256を計算する（日本語でも正しい値になる） */
+function utf8Bytes(str){
+  var s=String(str==null?"":str),bytes=[];
+  for(var i=0;i<s.length;i++){
+    var c=s.charCodeAt(i);
+    if(c>=0xD800&&c<=0xDBFF){
+      var c2=(i+1<s.length)?s.charCodeAt(i+1):0;
+      if(c2>=0xDC00&&c2<=0xDFFF){c=0x10000+((c-0xD800)*0x400)+(c2-0xDC00);i++;}
+      else c=0xFFFD;
+    }else if(c>=0xDC00&&c<=0xDFFF){c=0xFFFD;}
+    if(c<0x80){bytes.push(c);}
+    else if(c<0x800){bytes.push(0xC0|(c>>6),0x80|(c&0x3F));}
+    else if(c<0x10000){bytes.push(0xE0|(c>>12),0x80|((c>>6)&0x3F),0x80|(c&0x3F));}
+    else{bytes.push(0xF0|(c>>18),0x80|((c>>12)&0x3F),0x80|((c>>6)&0x3F),0x80|(c&0x3F));}
+  }
+  return bytes;
+}
+function sha256(input){
+  var K=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+  var H=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+  function rr(v,a){return (v>>>a)|(v<<(32-a));}
+  var bytes=utf8Bytes(input);
+  var bitLen=bytes.length*8;
+  bytes.push(0x80);
+  while(bytes.length%64!==56)bytes.push(0);
+  var high=Math.floor(bitLen/4294967296),low=bitLen>>>0;
+  bytes.push((high>>>24)&255,(high>>>16)&255,(high>>>8)&255,high&255);
+  bytes.push((low>>>24)&255,(low>>>16)&255,(low>>>8)&255,low&255);
+  var w=new Array(64);
+  for(var block=0;block<bytes.length;block+=64){
+    var i;
+    for(i=0;i<16;i++){
+      var j=block+i*4;
+      w[i]=((bytes[j]<<24)|(bytes[j+1]<<16)|(bytes[j+2]<<8)|bytes[j+3])|0;
+    }
+    for(i=16;i<64;i++){
+      var s0=rr(w[i-15],7)^rr(w[i-15],18)^(w[i-15]>>>3);
+      var s1=rr(w[i-2],17)^rr(w[i-2],19)^(w[i-2]>>>10);
+      w[i]=(w[i-16]+s0+w[i-7]+s1)|0;
+    }
+    var a=H[0],b=H[1],c=H[2],d=H[3],e=H[4],f=H[5],g=H[6],h=H[7];
+    for(i=0;i<64;i++){
+      var S1=rr(e,6)^rr(e,11)^rr(e,25);
+      var ch=(e&f)^((~e)&g);
+      var t1=(h+S1+ch+K[i]+w[i])|0;
+      var S0=rr(a,2)^rr(a,13)^rr(a,22);
+      var maj=(a&b)^(a&c)^(b&c);
+      var t2=(S0+maj)|0;
+      h=g;g=f;f=e;e=(d+t1)|0;d=c;c=b;b=a;a=(t1+t2)|0;
+    }
+    H[0]=(H[0]+a)|0;H[1]=(H[1]+b)|0;H[2]=(H[2]+c)|0;H[3]=(H[3]+d)|0;
+    H[4]=(H[4]+e)|0;H[5]=(H[5]+f)|0;H[6]=(H[6]+g)|0;H[7]=(H[7]+h)|0;
+  }
+  var result="";
+  for(var n=0;n<8;n++){
+    var hex=(H[n]>>>0).toString(16);
+    while(hex.length<8)hex="0"+hex;
+    result+=hex;
+  }
+  return result;
+}
+var PERMISSIONS={"閲覧エージェント":["文書閲覧"],"業務エージェント":["文書閲覧","回答案作成","タスク登録"],"管理エージェント":["文書閲覧","回答案作成","タスク登録","設定変更"]};
+var NEEDS_APPROVAL=["タスク登録","設定変更","送金","外部送信","削除"];
+function createState(){return {log:[],anchor:{count:0,lastHash:"GENESIS"},stopped:false,pending:null};}
+function appendLog(state,entry){
+  var prev=state.log.length?state.log[state.log.length-1].hash:"GENESIS";
+  var rec={seq:state.log.length+1,entry:entry,prev:prev};
+  rec.hash=sha256(prev+"|"+rec.seq+"|"+entry);
+  state.log.push(rec);
+  state.anchor={count:state.log.length,lastHash:rec.hash};
+  return rec;
+}
+function verifyLog(state){
+  if(state.log.length!==state.anchor.count)return {ok:false,reason:"件数不一致（記録"+state.anchor.count+"件／現在"+state.log.length+"件）：末尾削除等の可能性"};
+  var prev="GENESIS";
+  for(var i=0;i<state.log.length;i++){
+    var r=state.log[i];
+    if(r.prev!==prev)return {ok:false,reason:"連鎖切断（"+r.seq+"件目）"};
+    if(sha256(prev+"|"+r.seq+"|"+r.entry)!==r.hash)return {ok:false,reason:"ハッシュ不一致（"+r.seq+"件目）：改ざんの可能性"};
+    prev=r.hash;
+  }
+  if(prev!==state.anchor.lastHash)return {ok:false,reason:"最新ハッシュ不一致：末尾削除等の可能性"};
+  return {ok:true,reason:"全"+state.log.length+"件の連鎖・件数・最新ハッシュが一致"};
+}
+function requestAction(state,agent,action,requester){
+  if(state.stopped)return {status:"停止中",reason:"全停止スイッチが有効なため実行できません"};
+  var allowed=(PERMISSIONS[agent]||[]).indexOf(action)>=0;
+  if(!allowed){appendLog(state,"拒否: "+agent+" が権限外操作「"+action+"」を試行（依頼者:"+requester+"）");
+    return {status:"拒否",reason:agent+"に「"+action+"」の権限がありません"};}
+  if(NEEDS_APPROVAL.indexOf(action)>=0){
+    state.pending={agent:agent,action:action,requester:requester};
+    appendLog(state,"承認待ち: "+agent+"「"+action+"」（依頼者:"+requester+"）");
+    return {status:"承認待ち",reason:"依頼者とは別の承認者の承認が必要です"};
+  }
+  appendLog(state,"実行: "+agent+"「"+action+"」（依頼者:"+requester+"）");
+  return {status:"実行",reason:"権限内かつ承認不要の操作を実行しました"};
+}
+function approveAction(state,approver){
+  if(state.stopped)return {status:"停止中",reason:"全停止中のため承認できません"};
+  if(!state.pending)return {status:"承認対象なし",reason:"承認待ちの操作がありません"};
+  if(approver===state.pending.requester)return {status:"承認不可",reason:"依頼者本人は承認できません（職務分離）"};
+  var p=state.pending;state.pending=null;
+  appendLog(state,"承認・実行: "+p.agent+"「"+p.action+"」（依頼者:"+p.requester+"／承認者:"+approver+"）");
+  return {status:"承認・実行",reason:"承認者 "+approver+" が承認し、実行を記録しました"};
+}
+function resetState(state){var s=createState();state.log=s.log;state.anchor=s.anchor;state.stopped=false;state.pending=null;return state;}
+if(typeof module!=="undefined"&&module.exports){module.exports={sha256:sha256,utf8Bytes:utf8Bytes,createState:createState,appendLog:appendLog,verifyLog:verifyLog,requestAction:requestAction,approveAction:approveAction,resetState:resetState};}
+/*CORE-END*/
+
+var state=createState();
+function log(msg){document.getElementById("log").textContent+=msg+"\n";}
+function showLog(){
+  var out=document.getElementById("out");out.textContent="";
+  state.log.forEach(function(r){var p=document.createElement("p");p.textContent="#"+r.seq+" "+r.entry+"  hash="+r.hash.slice(0,12)+"…";out.appendChild(p);});
+  if(state.log.length===0)out.textContent="ログは空です。";
+  var a=document.createElement("p");a.textContent="照合用アンカー：件数="+state.anchor.count+"／最新ハッシュ="+String(state.anchor.lastHash).slice(0,12)+"…（ログとは別に保持）";out.appendChild(a);
+}
+function scenario(n){
+  if(n===0){document.getElementById("agent").value="業務エージェント";document.getElementById("action").value="タスク登録";document.getElementById("requester").value="担当者A";doRequest();}
+  if(n===1){document.getElementById("agent").value="閲覧エージェント";document.getElementById("action").value="送金";document.getElementById("requester").value="担当者A";doRequest();}
+  if(n===2){tamper();}
+}
+function doRequest(){
+  var r=requestAction(state,document.getElementById("agent").value,document.getElementById("action").value,document.getElementById("requester").value);
+  log("依頼 → "+r.status+"："+r.reason);showLog();
+}
+function doApprove(){
+  var r=approveAction(state,document.getElementById("approver").value);
+  log("承認 → "+r.status+"："+r.reason);showLog();
+}
+function doVerify(){var r=verifyLog(state);log("検証 → "+(r.ok?"正常":"異常検知")+"："+r.reason);showLog();}
+function tamper(){
+  if(state.log.length===0){log("改ざん実演不可：先に操作を実行してログを作ってください");return;}
+  state.log.pop();
+  log("改ざん実演：ログ末尾を1件削除しました（アンカーはそのまま）");
+  doVerify();
+}
+function stopAll(){state.stopped=true;log("全停止スイッチON：以降の依頼・承認を止めます");showLog();}
+function resetAll(){resetState(state);document.getElementById("log").textContent="";log("リセット完了：停止状態も解除されました");showLog();}
+</script>
+<p><a href="../index.html">トップへ戻る</a>／<a href="readme.html">この作品の説明（1ページ）</a></p>
+<footer style="color:#5a6b7a;font-size:13px;margin:18px 0 6px">© 2026 Yasu｜本資料および同梱デモは閲覧・評価目的のみに利用できます（詳細は<a href="../LICENSE">LICENSE</a>）。</footer></main></body></html>

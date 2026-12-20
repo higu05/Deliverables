@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>P3 議事録・タスク管理自動化システム</title><style>body{font-family:sans-serif;margin:0;background:#f4f6f8;color:#1c2733;line-height:1.6}header{background:#123a5f;color:#fff;padding:18px 28px}header h1{margin:0;font-size:21px}main{max-width:920px;margin:0 auto;padding:18px}.card{background:#fff;border:1px solid #d7dee6;border-radius:10px;padding:16px 20px;margin:14px 0}.notice{background:#fff7e0;border:1px solid #e3c86b;border-radius:8px;padding:9px 14px;margin:14px 0}button{background:#1463b8;color:#fff;border:0;border-radius:6px;padding:8px 14px;margin:4px;cursor:pointer}button.sub{background:#5a6b7a}button.warn{background:#b3261e}button:disabled{background:#9db3c4;cursor:not-allowed}textarea,input,select{width:100%;padding:8px;border:1px solid #b9c4cf;border-radius:6px;box-sizing:border-box}pre{background:#0f1c28;color:#cfe8ff;padding:12px;border-radius:8px;white-space:pre-wrap;max-height:280px;overflow:auto}.step{font-weight:bold;color:#123a5f}table{border-collapse:collapse;width:100%}th,td{border:1px solid #d7dee6;padding:6px 8px;text-align:left;vertical-align:top}.badge{display:inline-block;background:#b3261e;color:#fff;border-radius:4px;padding:0 6px;font-size:12px}.ok{color:#137333;font-weight:bold}.ng{color:#b3261e;font-weight:bold}a{color:#1463b8}.flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:6px;margin:8px 0}.flowbox{flex:1 1 120px;border:1px solid #b9c4cf;border-radius:8px;padding:8px 10px;background:#eef3f8;text-align:center}.flowbox.human{background:#fff7e0;border-color:#e3c86b}.flowbox.auto{background:#e6f2e6;border-color:#9dc49d}.arrow{align-self:center;font-weight:bold;color:#1463b8}.flowlabel{font-weight:bold;color:#123a5f;margin:10px 0 2px}.cancannot{display:flex;flex-wrap:wrap;gap:10px}.cancannot>div{flex:1 1 260px;border:1px solid #d7dee6;border-radius:8px;padding:8px 12px}.shot{max-width:100%;border:1px solid #d7dee6;border-radius:8px;margin:8px 0}.editfield{margin:6px 0}.warnbox{background:#fdecea;border:1px solid #e0a49e;border-radius:8px;padding:9px 14px;margin:10px 0}</style></head>
+<body><header><h1>P3 議事録・タスク管理自動化システム</h1></header><main>
+<div class="notice">実LLM未接続のルールベース試作です。データはすべて架空です。</div>
+<div class="card"><p class="step">課題</p><p>会議後の議事録整理とタスク登録が後回しになり、担当・期限が曖昧なまま埋もれる。入力文に含まれるHTMLが画面で実行される危険もある。</p></div>
+<div class="card"><p class="step">操作（1クリック実演）</p>
+<button onclick="scenario(0)">正常：自然文から担当・期限・作業を抽出</button>
+<button onclick="scenario(1)">例外：曖昧な文は要確認</button>
+<button onclick="scenario(2)">危険な入力：HTMLタグを含む文</button>
+<p><textarea id="inp" rows="4" placeholder="議事録の文を1行ずつ入力（架空の文のみ）"></textarea></p>
+<button onclick="run()">タスク候補を抽出する</button>
+<button class="sub" onclick="confirmTasks()">人が修正・確定して登録する（デモ）</button>
+<button class="sub" onclick="resetAll()">リセット</button>
+</div>
+<div class="card"><p class="step">結果</p><div id="out">未実行</div></div>
+<div class="card"><p class="step">人が確認する点</p><ul><li>担当・期限・作業の抽出結果を原文と照らして確認し、画面の欄で修正してから確定する。</li><li>担当が特定できない文、担当候補が複数ある文は「要確認」とし、自動では確定しない。</li><li>入力文字列はすべてテキストとして表示され、HTMLやスクリプトは実行されません。</li></ul>
+<p class="step">制約</p><ul><li>「〜さんが」「〜さんは」「〜さんに」「担当は〇〇」などの形に対応しますが、それ以外の言い回しでは担当を特定できず要確認になります。</li><li>「来週」等の相対表現や曖昧な文は自動確定せず要確認に回します。</li><li>実運用では音声認識・カレンダー連携・タスク管理ツール連携が別途必要です。</li></ul></div>
+<div class="card"><p class="step">実行ログ</p><pre id="log"></pre></div>
+<script>
+/*CORE-START*/
+function cleanName(raw){
+  if(!raw)return null;
+  var parts=String(raw).split(/[はがにをへともので、。（）()「」『』\s]/).filter(Boolean);
+  var name=parts.length?parts[parts.length-1]:null;
+  if(!name)return null;
+  if(/^(誰か|誰|担当者|担当|皆さん|みんな|全員|各担当|関係者|私|自分|当方|先方|相手|彼|彼女|この人|その人|未定|不明|検討中|調整中|後日|別途)$/.test(name))return null;
+  if(name.length>6)return null;
+  return name;
+}
+function findPersons(line){
+  var found=[];
+  function add(raw){var n=cleanName(raw);if(n&&found.indexOf(n)<0)found.push(n);}
+  var m;
+  var re1=/([^\s、。]{1,10})さん(?:が|は|に|へ)/g;
+  while((m=re1.exec(line))!==null)add(m[1]);
+  var re2=/担当(?:者)?(?:は|：|:)([^\s、。]{1,10}?)(?:さん|氏|です|とする|。|、|$)/g;
+  while((m=re2.exec(line))!==null)add(m[1]);
+  var re3=/([^\s、。]{1,10}?)(?:さん|氏)が担当/g;
+  while((m=re3.exec(line))!==null)add(m[1]);
+  var re4=/([^\s、。]{1,10})氏が/g;
+  while((m=re4.exec(line))!==null)add(m[1]);
+  return found;
+}
+function parseMinutes(text){
+  var lines=String(text||"").split(/\n+/).map(function(s){return s.trim();}).filter(Boolean);
+  var tasks=[],decisions=[];
+  lines.forEach(function(line){
+    if(/決定|合意|承認された/.test(line)&&!/する$|します$/.test(line)){decisions.push(line);return;}
+    var persons=findPersons(line);
+    var person=null,ambiguous=[];
+    if(persons.length===1)person=persons[0];
+    else if(persons.length>1)ambiguous.push("担当候補が複数（"+persons.join("、")+"）のため要確認");
+    else ambiguous.push("担当者不明");
+    var date=null;
+    var dm=line.match(/(\d{1,2})\/(\d{1,2})/)||line.match(/(\d{1,2})月(\d{1,2})日/);
+    if(dm)date=dm[1]+"/"+dm[2];
+    else if(/来週|今週|明日|明後日|なるべく|適宜|そのうち|月末|週末|近日/.test(line)){ambiguous.push("期限が相対表現のため要確認");}
+    else ambiguous.push("期限不明");
+    if(/誰か|適宜|なるべく|検討する|かもしれない|たぶん|おそらく/.test(line))ambiguous.push("表現が曖昧");
+    var work=line
+      .replace(/[^\s、。]{1,10}さん(?:が|は|に|へ)/g,"")
+      .replace(/担当(?:者)?(?:は|：|:)[^\s、。]{1,10}?(?:さん|氏|です|とする)?/g,"")
+      .replace(/[^\s、。]{1,10}氏が/g,"")
+      .replace(/\d{1,2}\/\d{1,2}までに/g,"").replace(/\d{1,2}月\d{1,2}日までに/g,"")
+      .replace(/\d{1,2}\/\d{1,2}まで/g,"").replace(/\d{1,2}月\d{1,2}日まで/g,"")
+      .replace(/。$/,"").trim();
+    tasks.push({person:person,date:date,work:work,ambiguous:ambiguous,source:line});
+  });
+  return {tasks:tasks,decisions:decisions};
+}
+if(typeof module!=="undefined"&&module.exports){module.exports={parseMinutes:parseMinutes};}
+/*CORE-END*/
+
+var lastParsed=null,confirmed=[];
+function log(msg){document.getElementById("log").textContent+=msg+"\n";}
+function scenario(n){
+  var samples=[
+   "高橋さんは12月20日までに報告書を出してください\n担当は田中さんで、12/25までに見積書を作成する\n次回会議は1/15に決定",
+   "誰かがなるべく早く資料を直す\n来週までに報告書をまとめる",
+   "<img src=x onerror=alert(1)>を佐藤さんが12/20までに確認する"];
+  document.getElementById("inp").value=samples[n];run();
+}
+function field(label,value,cls){
+  var wrap=document.createElement("p");wrap.className="editfield";
+  var lab=document.createElement("label");lab.textContent=label+" ";
+  var input=document.createElement("input");input.className=cls;input.value=value||"";input.style.width="auto";
+  lab.appendChild(input);wrap.appendChild(lab);
+  return wrap;
+}
+function run(){
+  lastParsed=parseMinutes(document.getElementById("inp").value);
+  var out=document.getElementById("out");out.textContent="";
+  lastParsed.decisions.forEach(function(d){var p=document.createElement("p");p.textContent="決定事項："+d;out.appendChild(p);});
+  lastParsed.tasks.forEach(function(t,i){
+    var box=document.createElement("div");box.className="card";
+    var head=document.createElement("p");
+    head.textContent="タスク候補"+(i+1)+(t.ambiguous.length?"（要確認："+t.ambiguous.join("、")+"）":"");
+    box.appendChild(head);
+    var src=document.createElement("p");src.textContent="原文："+t.source;box.appendChild(src);
+    box.appendChild(field("担当",t.person||"","task-person"));
+    box.appendChild(field("期限（例 12/20）",t.date||"","task-date"));
+    box.appendChild(field("作業",t.work,"task-work"));
+    out.appendChild(box);
+  });
+  if(lastParsed.tasks.length===0&&lastParsed.decisions.length===0)out.textContent="抽出できる項目がありません。";
+  log("抽出実行 → タスク候補"+lastParsed.tasks.length+"件／決定"+lastParsed.decisions.length+"件");
+}
+function confirmTasks(){
+  if(!lastParsed){log("確定不可：先に抽出してください");return;}
+  var persons=document.querySelectorAll(".task-person");
+  var dates=document.querySelectorAll(".task-date");
+  var works=document.querySelectorAll(".task-work");
+  var finals=[];
+  for(var i=0;i<persons.length;i++){
+    var person=persons[i].value.trim(),date=dates[i].value.trim(),work=works[i].value.trim();
+    if(!person||!date||!work){log("確定保留：タスク候補"+(i+1)+"の担当・期限・作業が空欄です。人間が補ってください");return;}
+    if(!/^\d{1,2}\/\d{1,2}$/.test(date)){log("確定保留：タスク候補"+(i+1)+"の期限は「12/20」の形式で入力してください");return;}
+    finals.push({person:person,date:date,work:work});
+  }
+  confirmed=confirmed.concat(finals);
+  log("人間確定 → タスク"+finals.length+"件を登録（デモ）");
+  finals.forEach(function(t){log("　担当="+t.person+"／期限="+t.date+"／作業="+t.work);});
+  lastParsed=null;
+}
+function resetAll(){document.getElementById("inp").value="";document.getElementById("out").textContent="未実行";document.getElementById("log").textContent="";lastParsed=null;confirmed=[];}
+</script>
+<p><a href="../index.html">トップへ戻る</a>／<a href="readme.html">この作品の説明（1ページ）</a></p>
+<footer style="color:#5a6b7a;font-size:13px;margin:18px 0 6px">© 2026 Yasu｜本資料および同梱デモは閲覧・評価目的のみに利用できます（詳細は<a href="../LICENSE">LICENSE</a>）。</footer></main></body></html>

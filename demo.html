@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>P6 現場の日報・ヒヤリハット整理</title><style>body{font-family:sans-serif;margin:0;background:#f4f6f8;color:#1c2733;line-height:1.6}header{background:#123a5f;color:#fff;padding:18px 28px}header h1{margin:0;font-size:21px}main{max-width:920px;margin:0 auto;padding:18px}.card{background:#fff;border:1px solid #d7dee6;border-radius:10px;padding:16px 20px;margin:14px 0}.notice{background:#fff7e0;border:1px solid #e3c86b;border-radius:8px;padding:9px 14px;margin:14px 0}button{background:#1463b8;color:#fff;border:0;border-radius:6px;padding:8px 14px;margin:4px;cursor:pointer}button.sub{background:#5a6b7a}button.warn{background:#b3261e}button:disabled{background:#9db3c4;cursor:not-allowed}textarea,input,select{width:100%;padding:8px;border:1px solid #b9c4cf;border-radius:6px;box-sizing:border-box}pre{background:#0f1c28;color:#cfe8ff;padding:12px;border-radius:8px;white-space:pre-wrap;max-height:280px;overflow:auto}.step{font-weight:bold;color:#123a5f}table{border-collapse:collapse;width:100%}th,td{border:1px solid #d7dee6;padding:6px 8px;text-align:left;vertical-align:top}.badge{display:inline-block;background:#b3261e;color:#fff;border-radius:4px;padding:0 6px;font-size:12px}.ok{color:#137333;font-weight:bold}.ng{color:#b3261e;font-weight:bold}a{color:#1463b8}.flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:6px;margin:8px 0}.flowbox{flex:1 1 120px;border:1px solid #b9c4cf;border-radius:8px;padding:8px 10px;background:#eef3f8;text-align:center}.flowbox.human{background:#fff7e0;border-color:#e3c86b}.flowbox.auto{background:#e6f2e6;border-color:#9dc49d}.arrow{align-self:center;font-weight:bold;color:#1463b8}.flowlabel{font-weight:bold;color:#123a5f;margin:10px 0 2px}.cancannot{display:flex;flex-wrap:wrap;gap:10px}.cancannot>div{flex:1 1 260px;border:1px solid #d7dee6;border-radius:8px;padding:8px 12px}.shot{max-width:100%;border:1px solid #d7dee6;border-radius:8px;margin:8px 0}.editfield{margin:6px 0}.warnbox{background:#fdecea;border:1px solid #e0a49e;border-radius:8px;padding:9px 14px;margin:10px 0}</style></head>
+<body><header><h1>P6 現場の日報・ヒヤリハット整理</h1></header><main>
+<div class="notice">実LLM未接続のルールベース試作です。データはすべて架空です。</div>
+<div class="card"><p class="step">課題</p><p>現場の日報が自由文のまま埋もれ、ヒヤリハット情報が集計・共有されず、同じ危険が繰り返される。</p></div>
+<div class="card"><p class="step">操作（1クリック実演）</p>
+<button onclick="scenario(0)">正常：ヒヤリハットを含む日報</button>
+<button onclick="scenario(1)">例外：問題なし・怪我もなかった日報</button>
+<button onclick="scenario(2)">危険な入力：怪我・破損を含む日報</button>
+<p><textarea id="inp" rows="3" placeholder="日報の文を入力（架空の文のみ）"></textarea></p>
+<button onclick="run()">整理する</button>
+<button class="sub" onclick="confirmReport()">人が修正・確定して登録する（デモ）</button>
+<button class="sub" onclick="resetAll()">リセット</button>
+</div>
+<div class="card"><p class="step">結果</p><div id="out">未実行</div></div>
+<div class="card"><p class="step">人が確認する点</p><ul><li>抽出結果と原文を照らし、場所・作業・危険内容・対応要否を画面の欄で修正してから確定する。</li><li>「〜なかった」「問題なし」などの否定文は要対応に含めませんが、読み違いの可能性があるため原文確認を促します。判断に迷う場合は要確認にします。</li><li><strong>本デモは安全判断をしません。</strong>危険の程度や対策の要否は、安全担当者が原文を読んで判断してください。</li></ul>
+<p class="step">制約</p><ul><li>抽出はキーワード辞書（脚立・フォークリフト・ぶつかる等を含む）の範囲内であり、未知の表現は要確認に回します。</li><li>否定の読み取りは文節単位の簡易判定であり、複雑な文では誤る可能性があります。危険内容を抽出できない場合は「危険なし」とは判定せず、要確認として表示します。</li><li>実運用では現場ごとの用語辞書整備と、報告様式・承認フローの設計が別途必要です。</li></ul></div>
+<div class="card"><p class="step">実行ログ</p><pre id="log"></pre></div>
+<script>
+/*CORE-START*/
+var PLACES=["工場","倉庫","現場","事務所","ライン","駐車場","階段","作業場","屋上","荷捌き場","通路","機械室","高所","棚","出荷場","受付","廊下","トイレ","更衣室","食堂","屋外","敷地内"];
+var HAZARDS=[
+ {word:"転倒",label:"転倒"}, {word:"転落",label:"転落"}, {word:"墜落",label:"墜落"},
+ {word:"滑",label:"滑り"}, {word:"つまず",label:"つまずき"},
+ {word:"落下",label:"落下"}, {word:"落ち",label:"落下"}, {word:"挟ま",label:"挟まれ"},
+ {word:"巻き込ま",label:"巻き込まれ"}, {word:"感電",label:"感電"},
+ {word:"火傷",label:"火傷"}, {word:"やけど",label:"火傷"},
+ {word:"ヒヤリ",label:"ヒヤリハット"}, {word:"危な",label:"危険な状態"}, {word:"倒れ",label:"倒壊・転倒"},
+ {word:"漏れ",label:"漏えい"}, {word:"破損",label:"破損"}, {word:"怪我",label:"怪我"}, {word:"けが",label:"怪我"},
+ {word:"脚立",label:"脚立の使用"}, {word:"はしご",label:"はしごの使用"}, {word:"梯子",label:"はしごの使用"},
+ {word:"フォークリフト",label:"フォークリフト"}, {word:"ぶつか",label:"衝突・接触"}, {word:"衝突",label:"衝突・接触"},
+ {word:"接触",label:"接触"}, {word:"切り傷",label:"切り傷"}, {word:"切創",label:"切り傷"},
+ {word:"クレーン",label:"クレーン"}, {word:"高所",label:"高所作業"},
+ {word:"切った",label:"切り傷"}, {word:"熱中症",label:"熱中症"}
+];
+var URGENT=["怪我","けが","破損","停止","至急","救急","火災","漏れ","転落","墜落","感電","衝突","熱中症"];
+/* 「〜なかった」「問題なし」など、危険が無かったことを述べる表現 */
+var NEGATED=/なかった|ありませんでした|ありません|問題なし|問題ありません|異常なし|異常ありません|大丈夫|無事|しなかった|せずに済んだ|怪我なし|けがなし|なし|無し|ない/;
+function splitClauses(t){
+  /* 否定は文節ごとに判定する：「怪我はなかったが棚が倒れた」のように読点なしで
+     接続詞「が」が続く場合も、直前が「た／だ」で終わる文節で区切る */
+  var marked=String(t).replace(/([ただ])が(?=[^、。っ])/g,"$1\n");
+  return marked.split(/[。\n]/).flatMap(function(s){return s.split(/(?:が、|けど、|けれど、|しかし、|ものの、|だが、)/);})
+    .map(function(s){return s.trim();}).filter(Boolean);
+}
+function parseDailyReport(text){
+  var t=String(text||"").trim();
+  if(!t)return {place:null,work:null,hazards:[],negated:[],urgency:"要確認（人が確定）",ambiguous:["空入力"]};
+  var place=null,placePos=Infinity;
+  PLACES.forEach(function(p){
+    var idx=t.indexOf(p);
+    if(idx>=0&&idx<placePos){place=p;placePos=idx;}
+  });
+  var clauses=splitClauses(t);
+  var hazards=[],negated=[],urgentHit=false;
+  clauses.forEach(function(clause){
+    var isNegated=NEGATED.test(clause);
+    HAZARDS.forEach(function(h){
+      if(clause.indexOf(h.word)>=0){
+        if(isNegated){if(negated.indexOf(h.label)<0)negated.push(h.label);}
+        else if(hazards.indexOf(h.label)<0)hazards.push(h.label);
+      }
+    });
+    if(!isNegated&&URGENT.some(function(w){return clause.indexOf(w)>=0;}))urgentHit=true;
+  });
+  /* 同じ危険が肯定文にも否定文にもある場合は、肯定を優先しつつ要確認にする */
+  var mixed=negated.filter(function(n){return hazards.indexOf(n)>=0;});
+  var work=null;
+  var wm=t.match(/([^、。]{2,20}?(?:作業|点検|搬入|清掃|運搬|検査|修理|積み込み|荷下ろし|荷降ろし|出荷|入荷|交換|調整|組立|加工))/);
+  if(wm)work=wm[1];
+  var ambiguous=[];
+  if(!place)ambiguous.push("場所不明");
+  if(!work)ambiguous.push("作業内容不明");
+  if(hazards.length===0)ambiguous.push("危険内容の抽出なし（原文確認が必要）");
+  if(negated.length>0)ambiguous.push("否定表現を含むため原文確認が必要（無かったと読み取れた項目："+negated.join("、")+"）");
+  if(mixed.length>0)ambiguous.push("同じ項目に肯定と否定の両方があるため要確認（"+mixed.join("、")+"）");
+  var urgency="要確認（人が確定）";
+  if(urgentHit&&hazards.length>0)urgency="要対応候補（人が確定）";
+  else if(hazards.length>0)urgency="経過観察候補（人が確定）";
+  return {place:place,work:work,hazards:hazards,negated:negated,urgency:urgency,ambiguous:ambiguous,source:t};
+}
+if(typeof module!=="undefined"&&module.exports){module.exports={parseDailyReport:parseDailyReport};}
+/*CORE-END*/
+
+var lastParsed=null;
+function log(msg){document.getElementById("log").textContent+=msg+"\n";}
+function scenario(n){
+  var samples=[
+   "倉庫で荷物の搬入作業中、通路に水がこぼれていて滑りそうになった。ヒヤリとした。",
+   "今日は通常通り作業した。特に問題なし。怪我もなかった。",
+   "工場のラインで機械に手が挟まりそうになり、部品が破損した。至急確認してほしい。"];
+  document.getElementById("inp").value=samples[n];run();
+}
+function editField(label,id,value){
+  var wrap=document.createElement("p");wrap.className="editfield";
+  var lab=document.createElement("label");lab.textContent=label+" ";
+  var input=document.createElement("input");input.id=id;input.value=value||"";
+  lab.appendChild(input);wrap.appendChild(lab);
+  return wrap;
+}
+function run(){
+  lastParsed=parseDailyReport(document.getElementById("inp").value);
+  var out=document.getElementById("out");out.textContent="";
+  var note=document.createElement("p");
+  note.textContent="抽出結果は下書きです。場所・作業・危険内容・対応要否を人が修正してから確定してください。";
+  out.appendChild(note);
+  out.appendChild(editField("場所","edit-place",lastParsed.place||""));
+  out.appendChild(editField("作業","edit-work",lastParsed.work||""));
+  out.appendChild(editField("危険内容（読点区切り）","edit-hazards",lastParsed.hazards.join("、")));
+  var wrap=document.createElement("p");wrap.className="editfield";
+  var lab=document.createElement("label");lab.textContent="対応要否 ";
+  var sel=document.createElement("select");sel.id="edit-urgency";
+  ["要対応候補（人が確定）","経過観察候補（人が確定）","要確認（人が確定）"].forEach(function(v){
+    var opt=document.createElement("option");opt.value=v;opt.textContent=v;
+    if(v===lastParsed.urgency)opt.selected=true;
+    sel.appendChild(opt);
+  });
+  lab.appendChild(sel);wrap.appendChild(lab);out.appendChild(wrap);
+  if(lastParsed.hazards.length===0){
+    var hz=document.createElement("div");hz.className="warnbox";
+    hz.textContent="要確認：危険内容を抽出できませんでした。「危険なし」とは判定していません。原文を確認してください。";
+    out.appendChild(hz);
+  }
+  if(lastParsed.negated.length>0){
+    var np=document.createElement("p");
+    np.textContent="無かったと読み取れた項目："+lastParsed.negated.join("、")+"（要対応には含めていません。原文で確認してください）";
+    out.appendChild(np);
+  }
+  var ap=document.createElement("p");
+  ap.textContent=lastParsed.ambiguous.length?"要確認項目："+lastParsed.ambiguous.join("、"):"要確認項目：なし";
+  out.appendChild(ap);
+  log("整理実行 → 場所:"+(lastParsed.place||"不明")+"／危険:"+(lastParsed.hazards.join("、")||"要確認（抽出なし）")+"／"+lastParsed.urgency);
+}
+function confirmReport(){
+  if(!lastParsed){log("確定不可：先に整理してください");return;}
+  var place=document.getElementById("edit-place").value.trim();
+  var work=document.getElementById("edit-work").value.trim();
+  var hazards=document.getElementById("edit-hazards").value.trim();
+  var urgency=document.getElementById("edit-urgency").value;
+  if(!place||!work){log("確定保留：場所と作業を入力してください");return;}
+  log("人間確定 → 日報として登録（デモ）。場所="+place+"／作業="+work+"／危険="+(hazards||"要確認（未入力）")+"／対応要否="+urgency+"。安全判断は担当者が別途行います");
+  lastParsed=null;
+}
+function resetAll(){document.getElementById("inp").value="";document.getElementById("out").textContent="未実行";document.getElementById("log").textContent="";lastParsed=null;}
+</script>
+<p><a href="../index.html">トップへ戻る</a>／<a href="readme.html">この作品の説明（1ページ）</a></p>
+<footer style="color:#5a6b7a;font-size:13px;margin:18px 0 6px">© 2026 Yasu｜本資料および同梱デモは閲覧・評価目的のみに利用できます（詳細は<a href="../LICENSE">LICENSE</a>）。</footer></main></body></html>

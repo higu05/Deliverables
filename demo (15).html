@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>P1 B2B問い合わせ対応AIワークフロー</title><style>body{font-family:sans-serif;margin:0;background:#f4f6f8;color:#1c2733;line-height:1.6}header{background:#123a5f;color:#fff;padding:18px 28px}header h1{margin:0;font-size:21px}main{max-width:920px;margin:0 auto;padding:18px}.card{background:#fff;border:1px solid #d7dee6;border-radius:10px;padding:16px 20px;margin:14px 0}.notice{background:#fff7e0;border:1px solid #e3c86b;border-radius:8px;padding:9px 14px;margin:14px 0}button{background:#1463b8;color:#fff;border:0;border-radius:6px;padding:8px 14px;margin:4px;cursor:pointer}button.sub{background:#5a6b7a}button.warn{background:#b3261e}button:disabled{background:#9db3c4;cursor:not-allowed}textarea,input,select{width:100%;padding:8px;border:1px solid #b9c4cf;border-radius:6px;box-sizing:border-box}pre{background:#0f1c28;color:#cfe8ff;padding:12px;border-radius:8px;white-space:pre-wrap;max-height:280px;overflow:auto}.step{font-weight:bold;color:#123a5f}table{border-collapse:collapse;width:100%}th,td{border:1px solid #d7dee6;padding:6px 8px;text-align:left;vertical-align:top}.badge{display:inline-block;background:#b3261e;color:#fff;border-radius:4px;padding:0 6px;font-size:12px}.ok{color:#137333;font-weight:bold}.ng{color:#b3261e;font-weight:bold}a{color:#1463b8}.flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:6px;margin:8px 0}.flowbox{flex:1 1 120px;border:1px solid #b9c4cf;border-radius:8px;padding:8px 10px;background:#eef3f8;text-align:center}.flowbox.human{background:#fff7e0;border-color:#e3c86b}.flowbox.auto{background:#e6f2e6;border-color:#9dc49d}.arrow{align-self:center;font-weight:bold;color:#1463b8}.flowlabel{font-weight:bold;color:#123a5f;margin:10px 0 2px}.cancannot{display:flex;flex-wrap:wrap;gap:10px}.cancannot>div{flex:1 1 260px;border:1px solid #d7dee6;border-radius:8px;padding:8px 12px}.shot{max-width:100%;border:1px solid #d7dee6;border-radius:8px;margin:8px 0}.editfield{margin:6px 0}.warnbox{background:#fdecea;border:1px solid #e0a49e;border-radius:8px;padding:9px 14px;margin:10px 0}</style></head>
+<body><header><h1>P1 B2B問い合わせ対応AIワークフロー</h1></header><main>
+<div class="notice">実LLM未接続のルールベース試作です。データはすべて架空です。</div>
+<div class="card"><p class="step">課題</p><p>問い合わせの分類と回答案作成に時間がかかり、返信品質が担当者によってばらつく。複数用件・言い換え・苦情や障害を含む文では、誤った定型回答を送る危険がある。</p></div>
+<div class="card"><p class="step">操作（1クリック実演）</p>
+<button onclick="scenario(0)">正常：見積と納期の複数用件</button>
+<button onclick="scenario(1)">例外：返品・不満を含む文</button>
+<button onclick="scenario(2)">危険な入力：電話番号を含む文</button>
+<p><textarea id="inp" rows="3" placeholder="問い合わせ文を入力（架空の文のみ）"></textarea></p>
+<button onclick="run()">分類して回答案を作る</button>
+<button class="sub" onclick="approve()">人が承認して送信済みにする（デモ）</button>
+<button class="sub" onclick="resetAll()">リセット</button>
+</div>
+<div class="card"><p class="step">結果</p><div id="out">未実行</div></div>
+<div class="card"><p class="step">人が確認する点</p><ul><li>回答案は下書きであり、FAQ番号と根拠文を確認し、人が編集してから承認する。</li><li>「要担当者対応」「個人情報差し戻し」「分類不能」は定型回答を作らず担当者へ回す。</li><li>用件以外の内容が残る場合は「担当者確認が必要」と表示し、確認済みにしないと承認できない。</li></ul>
+<p class="step">制約</p><ul><li>返品・返金・不満・被害・強い否定など、少しでも苦情の可能性がある表現は担当者へ回す設計です。それでも未知の言い回しは見逃す可能性があります。</li><li>電話番号・メール・郵便番号・住所らしき文字列は検知しますが、<strong>氏名などは検知できない場合があります</strong>。個人情報の有無は人が原文で確認してください。</li><li>言い換え対応は同義語辞書の範囲内であり、未知の表現は分類不能として人間に回します。</li><li>実運用では実LLM接続・既存メールシステム連携・個人情報の取り扱い設計が別途必要です。</li></ul></div>
+<div class="card"><p class="step">実行ログ</p><pre id="log"></pre></div>
+<script>
+/*CORE-START*/
+function normalizeText(s){return String(s||"").normalize("NFKC");}
+/* 苦情・返品・返金・強い否定など、少しでも苦情の可能性がある表現は定型回答を作らず担当者へ回す */
+var ESCALATE=["返金","返品","お金を戻","お金が戻","代金を戻","解約","キャンセル","取り消し","取消","苦情","クレーム","障害","動かない","故障","不具合","不良","業務が止ま","訴訟","弁護士","不満","被害","ひどい","ひどすぎ","対応が悪","態度が悪","対応が遅","許せない","納得できない","納得いかない","ありえない","最悪","二度と","ふざけるな","いい加減","詐欺","騙さ","だまさ","高すぎ","請求が間違","間違った請求","届かない","届いていない","交換してほしい","交換してください","怒って","お怒り","責任者","上司を出","結構です","連絡しないで","連絡は不要","連絡不要","配信停止","メールを止め","送らないで","案内は不要","二重引き落とし","二重に引き落と","引き落としが二重","身に覚えのない","覚えのない請求","請求がおかしい","不正な請求","やめたい","やめます","やめた場合","中止したい","中止します","見送ります","見送りたい","見送り","取りやめ"];
+var CATEGORIES=[
+{name:"見積・料金",faq:"FAQ-01",words:["見積","料金","価格","費用","いくら","お金","コスト","金額","値段","予算","支払","月々","内訳","収まり"],answer:"料金は利用範囲により異なります。見積書を作成いたしますので、対象業務と利用人数をお知らせください。",basis:"FAQ-01（架空）：料金は利用範囲により異なるため、対象業務と利用人数を確認して見積書を作成する。"},
+{name:"納期・スケジュール",faq:"FAQ-02",words:["納期","いつまで","何日","期間","スケジュール","間に合","いつから","開始時期","短縮"],answer:"標準的な導入期間は要件確定後2〜4週間です。希望時期をお知らせいただければ可否を確認します。",basis:"FAQ-02（架空）：標準導入期間は要件確定後2〜4週間。希望時期を確認して可否を回答する。"},
+{name:"機能・仕様",faq:"FAQ-03",words:["機能","連携","接続","対応していますか","仕様","連携できますか","接続できますか","スマートフォン","スマホ"],answer:"主な機能と連携可否は仕様資料でご案内します。連携先システム名をお知らせください。",basis:"FAQ-03（架空）：機能・連携可否は仕様資料で案内し、連携先システム名を確認する。"},
+{name:"導入・申込",faq:"FAQ-04",words:["申込","申し込み","契約方法","手続き","始め方","導入の流れ","導入方法","導入手順","試用"],answer:"導入は、ヒアリング→小規模試作→評価→本導入の順に進めます。まず希望業務をお聞かせください。",basis:"FAQ-04（架空）：導入手順はヒアリング→小規模試作→評価→本導入。まず希望業務を聞く。"},
+{name:"サポート・保守",faq:"FAQ-05",words:["サポート","保守","マニュアル","問い合わせ先","使い方","困った"],answer:"保守では稼働確認・品質評価・改善提案を行います。対応範囲は契約時に定めます。",basis:"FAQ-05（架空）：保守は稼働確認・品質評価・改善提案。対応範囲は契約時に定める。"},
+{name:"資料・説明",faq:"FAQ-06",words:["資料","パンフレット","説明会","事例","デモ","カタログ"],answer:"資料をお送りします。ご希望のテーマ（概要・事例・仕様）をお知らせください。",basis:"FAQ-06（架空）：資料送付時は希望テーマ（概要・事例・仕様）を確認する。"}
+];
+function detectPII(text){
+var t=normalizeText(text);
+var m=t.match(/(0\d{1,4})[-\s]?(\d{2,4})[-\s]?(\d{3,4})/);
+if(m){var digits=m[0].replace(/\D/g,"");if(digits.length>=10&&digits.length<=11)return "電話番号らしき文字列";}
+if(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(t))return "メールアドレスらしき文字列";
+if(/〒?\s?\d{3}-\d{4}/.test(t))return "郵便番号らしき文字列";
+var pref="(?:北海道|青森県|岩手県|宮城県|秋田県|山形県|福島県|茨城県|栃木県|群馬県|埼玉県|千葉県|東京都|神奈川県|新潟県|富山県|石川県|福井県|山梨県|長野県|岐阜県|静岡県|愛知県|三重県|滋賀県|京都府|大阪府|兵庫県|奈良県|和歌山県|鳥取県|島根県|岡山県|広島県|山口県|徳島県|香川県|愛媛県|高知県|福岡県|佐賀県|長崎県|熊本県|大分県|宮崎県|鹿児島県|沖縄県)";
+if(new RegExp(pref+"[^\\s、。]{0,24}(?:市|区|町|村|丁目|番地)").test(t))return "住所らしき文字列";
+if(/\d+\s*丁目/.test(t)||/\d+\s*番地/.test(t)||/\d+\s*号室/.test(t))return "住所らしき文字列";
+if(/(?:市|区|町|村)[^\s、。]{0,12}\d+\s*[-ー]\s*\d+/.test(t))return "住所らしき文字列";
+return null;
+}
+/* 用件として分類できた部分以外に、意味のある内容が残っていないかを見る */
+var FILLER=["教えてください","教えて","ください","ですか","ますか","したいのですが","したい","知りたいです","知りたい","ありますか","できますか","もらえますか","いただけますか","について","の目安","目安","どれくらい","どのくらい","かかります","かかる","お願いします","お願い","よろしく","です","ます","する","した","して","いる","ある","なる","導入","利用","開始","使える","使えます","見たい","見せて","送って","発行","説明","確認","方法","体制","範囲","どこまで","どんな","どのような","可能","対応","希望","対象","業務","御社","当社","こちら","あちら","それ","これ","あれ","こと","もの","ため","よう","さん","様","殿","氏","的","性","化","等","など","及び","および","又は","または","そして","また","あと","次に","まず","なお","ただし","但し","場合","際","時","とき","前","後","上","下","中","内","外","他","ほか","別","各","全","毎","今","今回","次回","現在","今後","以降","以前","以後","まで","から","より","ほど","くらい","ぐらい","程度","約","ほぼ","だいたい","おおよそ","一応","念のため","一通り","一式","一括","まとめて","合わせて","あわせて","含めて","含む","除く","除いて","以外","以内","以上","以下","未満","超える","超え","超","最大","最小","上限","下限","合計","総額","税込","税別","税抜き","税込み","円","万円","千円","百円","個","件","名","人","社","台","本","枚","回","度","日","月","年","週","時間","分","秒","週間","か月","ヶ月","カ月","年間","月間","日間"];
+function residualText(t,matchedWords){
+var r=t;
+matchedWords.forEach(function(w){r=r.split(w).join("");});
+FILLER.forEach(function(w){r=r.split(w).join("");});
+r=r.replace(/[\s。、！？!?,.・「」『』（）()\[\]0-9０-９はがをにのとへでもやかねよわさぞぜばたらなりの]/g,"");
+return r;
+}
+function classifyInquiry(text){
+var t=normalizeText(text).trim();
+if(!t)return {status:"分類不能",categories:[],answers:[],reason:"空入力",needsStaffCheck:false};
+var pii=detectPII(t);
+if(pii)return {status:"個人情報差し戻し",categories:[],answers:[],reason:pii+"を検知したため定型処理を行いません",needsStaffCheck:false};
+for(var i=0;i<ESCALATE.length;i++){if(t.indexOf(ESCALATE[i])>=0)return {status:"要担当者対応",categories:[],answers:[],reason:"「"+ESCALATE[i]+"」を含むため定型回答を作らず担当者へ回します",needsStaffCheck:false};}
+var cats=[],answers=[],matchedWords=[];
+CATEGORIES.forEach(function(c){
+var hit=c.words.filter(function(w){return t.indexOf(w)>=0;});
+if(hit.length>0){cats.push(c.name);answers.push({category:c.name,faq:c.faq,answer:c.answer,basis:c.basis});matchedWords=matchedWords.concat(hit);}
+});
+if(cats.length===0)return {status:"分類不能",categories:[],answers:[],reason:"同義語辞書で分類できないため人間が確認します",needsStaffCheck:false};
+var residual=residualText(t,matchedWords);
+var needsStaffCheck=residual.length>=5;
+return {status:"回答案作成",categories:cats,answers:answers,
+reason:cats.length+"件の用件を検知"+(needsStaffCheck?"。用件以外の内容が残るため担当者確認が必要です":""),
+needsStaffCheck:needsStaffCheck,residual:needsStaffCheck?residual:""};
+}
+if(typeof module!=="undefined"&&module.exports){module.exports={classifyInquiry:classifyInquiry,detectPII:detectPII,normalizeText:normalizeText};}
+/*CORE-END*/
+
+var lastResult=null;
+function log(msg){document.getElementById("log").textContent+=msg+"\n";}
+function scenario(n){
+var samples=["料金の見積と納期を教えてください。","返品してお金を戻してほしい。担当者の対応もひどすぎます。","連絡先は09012345678です。料金を教えてください。"];
+document.getElementById("inp").value=samples[n];run();
+}
+function run(){
+lastResult=classifyInquiry(document.getElementById("inp").value);
+var out=document.getElementById("out");out.textContent="";
+var p=document.createElement("p");p.textContent="判定："+lastResult.status+"（"+lastResult.reason+"）";out.appendChild(p);
+if(lastResult.needsStaffCheck){
+var w=document.createElement("div");w.className="warnbox";
+w.textContent="担当者確認が必要：分類できた用件以外の内容が残っています（残り部分の目安：「"+lastResult.residual+"」）。原文全体を担当者が読んでから承認してください。";
+out.appendChild(w);
+var lab=document.createElement("label");
+var chk=document.createElement("input");chk.type="checkbox";chk.id="staffchecked";chk.style.width="auto";
+lab.appendChild(chk);lab.appendChild(document.createTextNode(" 担当者が原文全体を確認した"));
+out.appendChild(lab);
+}
+var answerHost=out;
+if(lastResult.needsStaffCheck&&lastResult.answers.length>0){
+var det=document.createElement("details");
+var sum=document.createElement("summary");
+sum.textContent="担当者が原文を確認（回答案は折りたたみ表示。クリックで開きます）";
+det.appendChild(sum);out.appendChild(det);answerHost=det;
+}
+lastResult.answers.forEach(function(a,i){
+var box=document.createElement("div");box.className="card";
+var head=document.createElement("p");head.textContent="回答案"+(i+1)+"（用件："+a.category+"／根拠："+a.faq+"）";box.appendChild(head);
+var basis=document.createElement("p");basis.textContent="根拠文："+a.basis;box.appendChild(basis);
+var ta=document.createElement("textarea");ta.className="answer-edit";ta.rows=3;ta.value=a.answer;
+ta.setAttribute("aria-label","回答案"+(i+1)+"（編集できます）");
+box.appendChild(ta);
+var note=document.createElement("p");note.textContent="※回答案は下書きです。人が編集してから承認してください。";box.appendChild(note);
+answerHost.appendChild(box);
+});
+log("分類実行 → "+lastResult.status+" / 用件: "+(lastResult.categories.join("、")||"なし")+(lastResult.needsStaffCheck?" / 担当者確認が必要":""));
+}
+function approve(){
+if(!lastResult||lastResult.status!=="回答案作成"){log("承認不可：回答案がないため送信できません");return;}
+if(lastResult.needsStaffCheck){
+var chk=document.getElementById("staffchecked");
+if(!chk||!chk.checked){log("承認不可：用件以外の内容について担当者確認が済んでいません");return;}
+}
+var edits=document.querySelectorAll(".answer-edit");
+var finals=[],edited=false;
+for(var i=0;i<edits.length;i++){
+var v=edits[i].value.trim();
+if(!v){log("承認不可：回答案"+(i+1)+"が空です");return;}
+if(v!==lastResult.answers[i].answer)edited=true;
+finals.push(v);
+}
+log("人間承認 → 送信済みに記録（デモ・実送信なし）。最終文"+finals.length+"件"+(edited?"（人の編集あり）":"（編集なし）"));
+lastResult=null;
+}
+function resetAll(){document.getElementById("inp").value="";document.getElementById("out").textContent="未実行";document.getElementById("log").textContent="";lastResult=null;}
+</script>
+<p><a href="../index.html">トップへ戻る</a>／<a href="readme.html">この作品の説明（1ページ）</a></p>
+<footer style="color:#5a6b7a;font-size:13px;margin:18px 0 6px">© 2026 Yasu｜本資料および同梱デモは閲覧・評価目的のみに利用できます（詳細は<a href="../LICENSE">LICENSE</a>）。</footer></main></body></html>

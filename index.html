@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AIエージェント・ポートフォリオ（企業向け）｜作成者 Yasu</title><style>body{font-family:sans-serif;margin:0;background:#f4f6f8;color:#1c2733;line-height:1.6}header{background:#123a5f;color:#fff;padding:18px 28px}header h1{margin:0;font-size:21px}main{max-width:920px;margin:0 auto;padding:18px}.card{background:#fff;border:1px solid #d7dee6;border-radius:10px;padding:16px 20px;margin:14px 0}.notice{background:#fff7e0;border:1px solid #e3c86b;border-radius:8px;padding:9px 14px;margin:14px 0}button{background:#1463b8;color:#fff;border:0;border-radius:6px;padding:8px 14px;margin:4px;cursor:pointer}button.sub{background:#5a6b7a}button.warn{background:#b3261e}button:disabled{background:#9db3c4;cursor:not-allowed}textarea,input,select{width:100%;padding:8px;border:1px solid #b9c4cf;border-radius:6px;box-sizing:border-box}pre{background:#0f1c28;color:#cfe8ff;padding:12px;border-radius:8px;white-space:pre-wrap;max-height:280px;overflow:auto}.step{font-weight:bold;color:#123a5f}table{border-collapse:collapse;width:100%}th,td{border:1px solid #d7dee6;padding:6px 8px;text-align:left;vertical-align:top}.badge{display:inline-block;background:#b3261e;color:#fff;border-radius:4px;padding:0 6px;font-size:12px}.ok{color:#137333;font-weight:bold}.ng{color:#b3261e;font-weight:bold}a{color:#1463b8}.flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:6px;margin:8px 0}.flowbox{flex:1 1 120px;border:1px solid #b9c4cf;border-radius:8px;padding:8px 10px;background:#eef3f8;text-align:center}.flowbox.human{background:#fff7e0;border-color:#e3c86b}.flowbox.auto{background:#e6f2e6;border-color:#9dc49d}.arrow{align-self:center;font-weight:bold;color:#1463b8}.flowlabel{font-weight:bold;color:#123a5f;margin:10px 0 2px}.cancannot{display:flex;flex-wrap:wrap;gap:10px}.cancannot>div{flex:1 1 260px;border:1px solid #d7dee6;border-radius:8px;padding:8px 12px}.shot{max-width:100%;border:1px solid #d7dee6;border-radius:8px;margin:8px 0}.editfield{margin:6px 0}.warnbox{background:#fdecea;border:1px solid #e0a49e;border-radius:8px;padding:9px 14px;margin:10px 0}</style></head>
+<body><header><h1>AIエージェント・ポートフォリオ（企業向け）</h1><p style="margin:6px 0 0">作成者：Yasu｜AI業務自動化・エージェント導入の設計・試作・評価</p></header><main>
+<div class="notice">実LLM未接続のルールベース試作です。データはすべて架空です。</div>
+
+<div class="card">
+<p style="font-size:18px"><strong>問い合わせ対応と現場日報の下書き・整理を仕組みに任せ、担当者は確認と承認に集中できます。</strong><br>
+苦情・個人情報・危険の可能性がある内容は自動処理せず、必ず担当者へ回すAIワークフローの設計を、6作品のデモでそのまま確認できます。</p>
+<p>※本デモの「AIワークフロー」は実LLM未接続のルールベース試作です。実案件で実LLM等を追加する範囲は「実案件では何を追加するか」に示しています。</p>
+<p><a href="P1_inquiry-workflow/demo.html"><button>代表デモP1を開く</button></a>
+<a href="P5_agent-permission-log/demo.html"><button>代表デモP5を開く</button></a>
+<a href="P6_daily-report/demo.html"><button>代表デモP6を開く</button></a></p>
+<p>5分レビュー：P1で複数用件の回答案と要担当者対応の振り分け（2分）→ P5で権限外操作の拒否と改ざん検知（2分）→ 提供内容（1分）。</p>
+</div>
+<div class="card"><h2>導入前と導入後の手順（代表作品）</h2><p>手順の変化を示す図です。処理時間や効果の数値は未測定のため表示していません。</p><h3>P1 問い合わせ対応</h3><p class="flowlabel">導入前</p><div class="flow"><div class="flowbox ">問い合わせを読む</div><span class="arrow">→</span><div class="flowbox ">用件を判断する</div><span class="arrow">→</span><div class="flowbox ">回答文を一から書く</div><span class="arrow">→</span><div class="flowbox human">送信する</div></div><p class="flowlabel">導入後</p><div class="flow"><div class="flowbox ">問い合わせを入力</div><span class="arrow">→</span><div class="flowbox auto">用件を分類し、根拠付き回答案を作成</div><span class="arrow">→</span><div class="flowbox human">苦情・個人情報・残りの内容は担当者へ</div><span class="arrow">→</span><div class="flowbox human">人が編集・承認して送信</div></div><h3>P6 現場の日報・ヒヤリハット整理</h3><p class="flowlabel">導入前</p><div class="flow"><div class="flowbox ">日報を自由文で書く</div><span class="arrow">→</span><div class="flowbox ">担当者が読み返す</div><span class="arrow">→</span><div class="flowbox ">危険情報を手作業で拾う</div><span class="arrow">→</span><div class="flowbox human">集計・共有する</div></div><p class="flowlabel">導入後</p><div class="flow"><div class="flowbox ">日報の文を入力</div><span class="arrow">→</span><div class="flowbox auto">場所・作業・危険内容を抽出</div><span class="arrow">→</span><div class="flowbox auto">否定文は要対応に含めず、迷う場合は要確認</div><span class="arrow">→</span><div class="flowbox human">人が修正・確定して登録</div></div><p>色の意味：緑＝仕組みが下書き・抽出を行う部分、黄＝人が確認・承認・確定する部分です。</p></div>
+<div id="profile" style="display:none"></div>
+<script src="profile.js"></script>
+<script>
+(function(){
+  if(typeof PROFILE==="undefined")return;
+  var labels={name:"作成者",career:"専門分野",strengths:"強み",area:"対応方法",hours:"稼働・納期",contact:"連絡方法"};
+  var rows=Object.keys(labels).filter(function(k){return PROFILE[k]&&String(PROFILE[k]).trim();});
+  if(rows.length===0)return;
+  var el=document.getElementById("profile");el.className="card";el.style.display="block";
+  var h=document.createElement("h2");h.textContent="作成者プロフィール";el.appendChild(h);
+  rows.forEach(function(k){var p=document.createElement("p");p.textContent=labels[k]+"："+PROFILE[k];el.appendChild(p);});
+})();
+</script>
+<h2>主力作品</h2>
+<div class="card"><h3>P1 B2B問い合わせ対応AIワークフロー</h3><p>複数用件・言い換えに対応して分類し、FAQ番号と根拠文付きの回答案を作成します。返品・返金・不満・障害など苦情の可能性がある文、断り・連絡拒否、請求の異常は定型回答を作らず担当者へ回します。</p><img class="shot" src="images/p1.png" alt="P1 B2B問い合わせ対応AIワークフローのデモ画面" style="display:none" onload="this.style.display='block'" onerror="this.style.display='none'"><div class="cancannot"><div><p class="step">できること</p><p>複数用件の分類、根拠付き回答案の下書き、用件以外の内容が残る場合は「担当者が原文を確認」を先に表示して回答案を折りたたむこと、人が編集してからの承認。</p></div><div><p class="step">できないこと</p><p>苦情・返品等の定型回答は作りません。氏名など検知できない個人情報があります。未知の言い回しは分類不能として人間に回します。</p></div></div><p><a href="P1_inquiry-workflow/demo.html"><button>デモを開く</button></a> <a href="P1_inquiry-workflow/readme.html">説明（1ページ）</a></p></div><div class="card"><h3>P5 AIエージェント認証・権限・実行ログ管理</h3><p>最小権限・依頼者と分離した承認・SHA-256ハッシュチェーンと別保持アンカーで、権限外操作の拒否とログ改ざん（末尾削除含む）の検知を実演します。</p><img class="shot" src="images/p5.png" alt="P5 AIエージェント認証・権限・実行ログ管理のデモ画面" style="display:none" onload="this.style.display='block'" onerror="this.style.display='none'"><div class="cancannot"><div><p class="step">できること</p><p>権限外操作の拒否と記録、依頼者とは別の承認者による承認、全停止、ログの連鎖・件数・最新ハッシュの検証。</p></div><div><p class="step">できないこと</p><p>利用者の本人認証そのものは行いません。同じブラウザ内だけの照合には限界があり、実運用ではサーバー側・外部保管が必要です。</p></div></div><p><a href="P5_agent-permission-log/demo.html"><button>デモを開く</button></a> <a href="P5_agent-permission-log/readme.html">説明（1ページ）</a></p></div><div class="card"><h3>P6 現場の日報・ヒヤリハット整理</h3><p>日報の自然文から場所・作業・危険内容・対応要否候補を抽出し、人が修正して確定します。「〜なかった」等の否定文は要対応に含めません。安全判断はしません。</p><img class="shot" src="images/p6.png" alt="P6 現場の日報・ヒヤリハット整理のデモ画面" style="display:none" onload="this.style.display='block'" onerror="this.style.display='none'"><div class="cancannot"><div><p class="step">できること</p><p>場所・作業・危険内容・対応要否候補の抽出、否定文の考慮、判断に迷う場合の要確認表示、人が修正してからの確定。</p></div><div><p class="step">できないこと</p><p>安全判断や対策の要否は決めません。辞書にない表現は抽出できず要確認になります。否定の読み取りは簡易判定です。</p></div></div><p><a href="P6_daily-report/demo.html"><button>デモを開く</button></a> <a href="P6_daily-report/readme.html">説明（1ページ）</a></p></div>
+<h2>その他の作品</h2>
+<div class="card"><h3>P2 社内文書検索・ナレッジ活用</h3><p>自然な日本語の質問で規程・マニュアルを検索します。「有休」などの略語に対応し、関連が弱い文書は表示せず該当なしにします。旧版は初期除外し、表示時は警告します。</p><div class="cancannot"><div><p class="step">できること</p><p>自然文検索と略語対応、旧版の初期除外と警告表示、権限レベル別の表示制御、根拠・版・更新日の表示。</p></div><div><p class="step">できないこと</p><p>意味理解による検索ではありません。関連が弱いと判断した文書は、関係があっても表示されない場合があります。</p></div></div><p><a href="P2_knowledge-search/demo.html"><button>デモを開く</button></a> <a href="P2_knowledge-search/readme.html">説明（1ページ）</a></p></div><div class="card"><h3>P3 議事録・タスク管理自動化</h3><p>自然文から担当・期限・作業を抽出します。「〜さんは」「〜さんに」「担当は〇〇」に対応し、特定できなければ要確認にします。入力HTMLは実行されません。</p><div class="cancannot"><div><p class="step">できること</p><p>担当・期限・作業の抽出と決定事項の分離、要確認の明示、人が欄を修正してからの確定。</p></div><div><p class="step">できないこと</p><p>相対表現の期限は自動確定しません。対応していない言い回しでは担当を特定できず要確認になります。</p></div></div><p><a href="P3_minutes-tasks/demo.html"><button>デモを開く</button></a> <a href="P3_minutes-tasks/readme.html">説明（1ページ）</a></p></div><div class="card"><h3>P4 AI業務監査・品質評価</h3><p>回答文と根拠文を照合し、数値・日付の不一致、許可と禁止の逆転、否定や「以上／以下」の食い違い、根拠にない記述を理由付きで検出します。</p><div class="cancannot"><div><p class="step">できること</p><p>数値・日付・許可と禁止・否定・対になる表現の食い違い検出、CSV一括照合、判定不能を人間へ回すこと。</p></div><div><p class="step">できないこと</p><p>意味の正しさは判定できません。「自動検出なし」は正しいという判定ではなく、人の確認が必要です。</p></div></div><p><a href="P4_quality-audit/demo.html"><button>デモを開く</button></a> <a href="P4_quality-audit/readme.html">説明（1ページ）</a></p></div>
+<div class="card"><h2>提供内容</h2>
+<table><tr><th>内容</th><th>納品物</th><th>対象外</th><th>金額</th></tr>
+<tr><td>診断</td><td>業務フロー整理、自動化候補と優先順位、リスク・権限設計の診断レポート</td><td>システム構築、本番環境の変更</td><td>業務範囲に応じてお見積もり</td></tr>
+<tr><td>小規模試作</td><td>対象業務を限定した試作、テスト結果、操作説明、評価レポート</td><td>全社展開、既存基幹システムの改修、無人での外部送信</td><td>業務範囲に応じてお見積もり</td></tr>
+<tr><td>保守</td><td>稼働・品質の定期確認、誤り傾向の分析、改善提案、運用ルール更新</td><td>24時間監視、障害復旧の保証、対象外システムの保守</td><td>業務範囲に応じてお見積もり</td></tr></table>
+<p>いずれも、人間の承認工程・実行ログ・例外時の人間への引き継ぎを前提に設計します。</p></div>
+<div class="card"><h2>設計の考え方・資料</h2>
+<ul>
+<li><a href="docs/capability.html">能力・作品対応表</a>（主張と確認方法）</li>
+<li><a href="docs/security.html">セキュリティ・権限設計</a></li>
+<li><a href="docs/quality.html">品質評価の方法</a></li>
+<li><a href="docs/process.html">導入の進め方と契約前に確認すること</a></li>
+<li><a href="docs/real-implementation.html">実案件では何を追加するか</a>（実LLM・認証・サーバー側ログ等）</li>
+<li><a href="summary.pdf">営業用サマリー（PDF・A4）</a></li>
+</ul>
+<p>各デモは外部通信なしで、展開後にダブルクリックで動作します。同梱の自動テストは6作品合計131件（P1：73件、P2：11件、P3：9件、P4：10件、P5：15件、P6：13件）で、いずれも架空データによる確認です。効果数値は未測定のため表示していません。</p></div>
+
+<footer style="color:#5a6b7a;font-size:13px;margin:18px 0 6px">© 2026 Yasu｜本資料および同梱デモは閲覧・評価目的のみに利用できます（詳細は<a href="LICENSE">LICENSE</a>）。</footer></main></body></html>
